@@ -1,7 +1,8 @@
-Archivo listo para subir a GitHub: panilo-config.js
+PANILO Tienda 2.3.1 - Correccion concepto de pago
 
-1. Extrae este ZIP en Descargas.
-2. En GitHub abre panilo-tienda-publica, luego + / Upload files.
-3. Sube panilo-config.js junto a index.html de la nueva version 2.2.
-4. Abre panilo-config.js con el lapiz en GitHub y pega tu sb_publishable_... entre las comillas de publishableKey.
-5. Nunca pegues claves sb_secret_ ni service_role.
+Sube solo index.html a la raiz de panilo-tienda-publica para reemplazar version anterior.
+NO borres panilo-config.js ni logo-panilo.png.
+En la APK: Ajustes > Metodos de cobro > Editar > Concepto (ej. Pago servicio) > Guardar.
+Luego Tienda GitHub > Publicar planes, cupos y cobros y actualiza la web.
+El carrito separa el concepto desde el campo instructions (formato: Concepto: ...).
+Si sigue sin aparecer, el valor aun no llego a Supabase; confirma el dato antes de cobrar.

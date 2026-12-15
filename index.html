@@ -26,7 +26,7 @@
 .cart-line-math strong{color:#d9eaff}
 @media(max-width:700px){.brand-logo{height:43px;max-width:150px}.cart-line{flex-wrap:initial}.duration-select{min-width:128px}.cart-line-price{margin-left:auto}.cart-line-controls{gap:8px}}
 @media(max-width:350px){.duration-select{min-width:110px}.cart-line-controls .remove-line{margin-left:0}.brand-logo{max-width:110px}}
-</style>
+ .payment-concept-warning{margin:12px 0 0;padding:10px;border-radius:9px;background:#3c3222;border:1px solid #a8843e;color:#f9e4b5;font-size:12px;line-height:1.45}</style>
   
 </head>
 <body>
@@ -182,10 +182,28 @@ window.fetch=(url,opts={})=>{
  function openCart(){const d=$('cart-dialog');state.cartOpen=true;state.success=null;$('success-content').hidden=true;$('checkout-content').hidden=false;drawCart();if(!d.open)d.showModal();$('close-cart').focus();}
  function closeCart(){const d=$('cart-dialog');if(d.open)d.close();state.cartOpen=false;$('checkout-error').hidden=true;}
  function populatePaymentMethods(){const select=$('payment-method'),current=select.value;const methods=state.catalog?.paymentMethods||[];select.innerHTML='<option value="">Selecciona un método de pago</option>'+methods.map(m=>`<option value="${html(m.id)}">${html(m.name)}</option>`).join('');select.value=methods.some(m=>m.id===current)?current:'';drawPayment();}
+ // La APK 1.2.7 publica "Concepto: ..." en instructions. Separamos el
+ // concepto sin exigir cambios de esquema ni exponer datos de cuentas.
+ function publicPaymentDetails(m){
+  let concept=String(m.concept||'').trim();
+  const other=[];
+  for(const part of String(m.instructions||'').split(/\s+·\s+/).map(s=>s.trim()).filter(Boolean)){
+   const match=part.match(/^Concepto\s*:\s*(.*)$/i);
+   if(match){if(!concept)concept=match[1].trim();}else other.push(part);
+  }
+  return {concept,instructions:other.join(' · ')};
+ }
  function drawPayment(){const el=$('payment-instructions'),m=state.catalog?.paymentMethods.find(p=>p.id===$('payment-method').value);el.replaceChildren();el.hidden=!m;if(!m)return;
  const title=document.createElement('h4');title.textContent='📋 Datos para '+m.name;el.append(title);
- const dl=document.createElement('dl');[['Banco',m.bank],['Titular',m.holder],['Número / cuenta / CLABE',m.number],['Instrucciones',m.instructions]].forEach(([k,v])=>{if(!v)return;const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=k;dd.textContent=v;dl.append(dt,dd);});el.append(dl);
- if(m.number){const b=document.createElement('button');b.type='button';b.textContent='⧉ Copiar número';b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(m.number);notify('Número copiado.');}catch{notify('Mantén presionado el número para copiarlo.');}});el.append(b);}
+ const details=publicPaymentDetails(m);
+ const fields=[['Banco',m.bank],['Titular',m.holder],['Número / cuenta / CLABE',m.number]];
+ if(details.concept)fields.push(['📝 Concepto de pago',details.concept]);
+ fields.push(['Instrucciones',details.instructions]);
+ const dl=document.createElement('dl');fields.forEach(([k,v])=>{if(!v)return;const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=k;dd.textContent=v;dl.append(dt,dd);});el.append(dl);
+ function addCopyButton(value,label){const b=document.createElement('button');b.type='button';b.textContent='⧉ Copiar '+label;b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(value);notify(label==='concepto'?'Concepto copiado.':'Número copiado.');}catch{notify('Mantén presionado el '+label+' para copiarlo.');}});el.append(b);}
+ if(m.number)addCopyButton(m.number,'número');
+ if(details.concept)addCopyButton(details.concept,'concepto');
+ if(m.number&&!details.concept){const note=document.createElement('p');note.className='payment-concept-warning';note.textContent='⚠️ Concepto no publicado todavía. Confírmalo con PANILO antes de hacer el pago.';el.append(note);}
  $('proof-info').textContent=m.requireProof?'Este método requiere comprobante JPG, PNG o WEBP hasta 1.5 MB.':'Comprobante opcional · PNG, JPG o WEBP hasta 1.5 MB.';}
  function currentQuotePayload(){return {lines:[...state.cart].map(([sku,qty])=>({sku,qty,months:selectedMonths(sku)})),coupon:$('coupon-input').value.trim(),gift:$('gift-input').value.trim()};}
  function scheduleQuote(){clearTimeout(quoteTimer);const version=++quoteVersion;state.quote=null;$('cart-subtotal').textContent=money(total());$('cart-discount').textContent=money(0);$('cart-total').textContent=money(total());if(!cartCount())return;quoteTimer=setTimeout(async()=>{try{const result=await request('/api/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(currentQuotePayload())});if(version!==quoteVersion)return;state.quote=result;$('cart-subtotal').textContent=money(result.subtotal);$('cart-discount').textContent=money(result.discount);$('cart-total').textContent=money(result.total);hideCheckoutError();}catch(e){if(version!==quoteVersion)return;state.quote=null;$('cart-discount').textContent=money(0);$('cart-total').textContent=money(total());if($('coupon-input').value.trim())checkoutError(e.message);}},400);}
