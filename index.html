@@ -26,7 +26,9 @@
 .cart-line-math strong{color:#d9eaff}
 @media(max-width:700px){.brand-logo{height:43px;max-width:150px}.cart-line{flex-wrap:initial}.duration-select{min-width:128px}.cart-line-price{margin-left:auto}.cart-line-controls{gap:8px}}
 @media(max-width:350px){.duration-select{min-width:110px}.cart-line-controls .remove-line{margin-left:0}.brand-logo{max-width:110px}}
- .payment-concept-warning{margin:12px 0 0;padding:10px;border-radius:9px;background:#3c3222;border:1px solid #a8843e;color:#f9e4b5;font-size:12px;line-height:1.45}</style>
+ .payment-concept-warning{margin:12px 0 0;padding:10px;border-radius:9px;background:#3c3222;border:1px solid #a8843e;color:#f9e4b5;font-size:12px;line-height:1.45}
+.success-actions{flex-wrap:wrap}.success-actions>button,.success-actions>a{min-width:185px;min-height:45px}.success-actions>p{flex-basis:100%;font-size:12px;color:#afc9e6;line-height:1.5}
+</style>
   
 </head>
 <body>
@@ -89,7 +91,12 @@ if(_paniloCloudReady){
  const warning=document.getElementById('panilo-demo-warning');if(warning)warning.hidden=true;
  const infoTitle=document.querySelector('.info-panel h3');if(infoTitle)infoTitle.textContent='Solicitud pendiente en PANILO';
  const info=document.querySelector('.info-panel p');if(info)info.textContent='Tu pedido se registra como solicitud pendiente. PANILO debe confirmar pago y asignar un perfil; una solicitud no ocupa cupos.';
- const proofField=document.querySelector('.proof-field');if(proofField)proofField.hidden=true;
+ const proofField=document.querySelector('.proof-field');
+ if(proofField){proofField.hidden=false;proofField.style.display='';}
+ const proofInfo=document.getElementById('proof-info');
+ if(proofInfo)proofInfo.textContent='La imagen se guardará privada y vinculada al folio de tu pedido en PANILO (máximo 1.5 MB). Después podrás compartirla por WhatsApp.';
+ const requestButton=document.getElementById('send-request');
+ if(requestButton)requestButton.innerHTML='Enviar solicitud a PANILO <span>→</span>';
 }
 function paniloReply(value,status=200){return new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json'}})}
 async function paniloCloud(path,options={}){
@@ -113,7 +120,9 @@ async function paniloCloudFetch(route,opts={}){
    return paniloReply({subtotal,discount:0,total:subtotal});
   }
   if(route.includes('/api/shops/')&&route.endsWith('/orders')&&method==='POST'){
-   const input=JSON.parse(opts.body||'{}');const result=await paniloCloud('rpc/panilo_cloud_place',{method:'POST',body:{p_order:input}});
+   const input=JSON.parse(opts.body||'{}');
+   const {proof_b64,proof_mime,...order}=input;
+   const result=await paniloCloud('rpc/panilo_cloud_place_with_proof',{method:'POST',body:{p_order:order,p_proof_b64:proof_b64||null,p_mime:proof_mime||null}});
    return paniloReply(result);
   }
   throw Error('Ruta no disponible');
@@ -204,7 +213,7 @@ window.fetch=(url,opts={})=>{
  if(m.number)addCopyButton(m.number,'número');
  if(details.concept)addCopyButton(details.concept,'concepto');
  if(m.number&&!details.concept){const note=document.createElement('p');note.className='payment-concept-warning';note.textContent='⚠️ Concepto no publicado todavía. Confírmalo con PANILO antes de hacer el pago.';el.append(note);}
- $('proof-info').textContent=m.requireProof?'Este método requiere comprobante JPG, PNG o WEBP hasta 1.5 MB.':'Comprobante opcional · PNG, JPG o WEBP hasta 1.5 MB.';}
+ $('proof-info').textContent=(m.requireProof?'Este método requiere comprobante. ':'Comprobante opcional. ')+(_paniloCloudReady?'Se guarda PRIVADO en PANILO y puedes enviarlo también por WhatsApp. ':'')+'PNG, JPG o WEBP hasta 1.5 MB.';}
  function currentQuotePayload(){return {lines:[...state.cart].map(([sku,qty])=>({sku,qty,months:selectedMonths(sku)})),coupon:$('coupon-input').value.trim(),gift:$('gift-input').value.trim()};}
  function scheduleQuote(){clearTimeout(quoteTimer);const version=++quoteVersion;state.quote=null;$('cart-subtotal').textContent=money(total());$('cart-discount').textContent=money(0);$('cart-total').textContent=money(total());if(!cartCount())return;quoteTimer=setTimeout(async()=>{try{const result=await request('/api/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(currentQuotePayload())});if(version!==quoteVersion)return;state.quote=result;$('cart-subtotal').textContent=money(result.subtotal);$('cart-discount').textContent=money(result.discount);$('cart-total').textContent=money(result.total);hideCheckoutError();}catch(e){if(version!==quoteVersion)return;state.quote=null;$('cart-discount').textContent=money(0);$('cart-total').textContent=money(total());if($('coupon-input').value.trim())checkoutError(e.message);}},400);}
  function checkoutError(msg){const el=$('checkout-error');el.textContent=msg;el.hidden=false;}
@@ -223,14 +232,17 @@ window.fetch=(url,opts={})=>{
   if(!method)return checkoutError('Selecciona tu método de pago.');
   if(_paniloCloudReady){
     if($('coupon-input').value.trim()||$('gift-input').value.trim())return checkoutError('Escribe cualquier cupon o tarjeta en las notas para validarlo manualmente.');
-    if($('proof').files.length)return checkoutError('Los comprobantes se entregan por WhatsApp; no se guardan en esta pagina.');
     state.sending=true;const sendButton=$('checkout-form').querySelector('button[type="submit"]');if(sendButton)sendButton.disabled=true;
     try{
-      const data=await request('/api/shops/cloud/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,phone,payment_method:method,notes:$('buyer-notes').value.trim(),lines:[...state.cart].map(([sku,qty])=>({sku,qty,months:selectedMonths(sku)}))})});
+      const attachedFile=$('proof').files[0]||null;
+      const image=await proof();
+      const data=await request('/api/shops/cloud/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,phone,payment_method:method,notes:$('buyer-notes').value.trim(),lines:[...state.cart].map(([sku,qty])=>({sku,qty,months:selectedMonths(sku)})),proof_b64:image?image.dataUrl.split(',')[1]:null,proof_mime:attachedFile?attachedFile.type:null})});
       if(!data.orderId||data.status!=='pending')throw Error('No se recibio la confirmacion del pedido.');
+      if(Boolean(attachedFile)!==Boolean(data.proofSaved))throw Error('El pedido fue registrado, pero el servidor no confirmó el comprobante: anota el folio '+data.orderId);
       const lines=(data.lines||[]).map(l=>({...l,lineTotal:l.qty*l.price}));
-      state.success={orderId:data.orderId,total:data.total,lines};state.cart.clear();state.months.clear();state.quote=null;syncCounts();renderCards();showSuccess();
-    }catch(e){checkoutError(e.message+' No realices otro pedido hasta comprobar si se recibio el primero.');}
+      state.success={orderId:data.orderId,total:data.total,lines,proofSaved:Boolean(data.proofSaved),proofFile:attachedFile};
+      state.cart.clear();state.months.clear();state.quote=null;syncCounts();renderCards();showSuccess();
+    }catch(e){checkoutError(e.message+' No repitas el pedido sin comprobar antes si llegó a PANILO.');}
     finally{state.sending=false;if(sendButton)sendButton.disabled=false;}
     return;
   }
@@ -258,8 +270,21 @@ window.fetch=(url,opts={})=>{
   window.location.assign(url);
  }
  function showSuccess(){const x=state.success;$('checkout-content').hidden=true;$('success-content').hidden=false;const el=$('success-content');el.replaceChildren();const panel=document.createElement('div');panel.className='success-panel';panel.innerHTML=`<div class="success-icon">✓</div><h3>¡Solicitud enviada!</h3><p>Tu pedido quedó <strong>pendiente de revisión</strong>. No se ha registrado un pago ni se ha ocupado un perfil. Guarda tu folio:</p><div class="folio">${html(x.orderId)}</div><p>Importe de referencia: <strong>${money(x.total)}</strong>. PANILO verificará tu pedido y método de pago.</p><div class="success-lines">${(x.lines||[]).map(l=>`<p>${html(l.name)} · ${l.qty} ${l.qty===1?'perfil':'perfiles'} · ${l.months} ${l.months===1?'mes':'meses'} · <strong>${money(l.lineTotal)}</strong></p>`).join('')}</div>`;
+ const reminder=document.createElement('p');reminder.textContent=x.proofSaved?'✅ Tu comprobante se guardó PRIVADO en PANILO, asociado a este folio. También puedes enviarlo por WhatsApp, pero debes confirmar el envío en esa aplicación.':'Sin comprobante adjunto. Si pagas después, envíalo por WhatsApp indicando este folio. PANILO comprobará el pago antes de confirmar la venta.';panel.append(reminder);
  const actions=document.createElement('div');actions.className='success-actions';const close=document.createElement('button');close.textContent='Volver al catálogo';close.type='button';close.addEventListener('click',()=>{closeCart();changeTab('services');});actions.append(close);
- const phone=String(state.catalog?.shop?.whatsapp||'').replace(/\D/g,'');if(phone){const a=document.createElement('a');a.target='_blank';a.rel='noopener noreferrer';a.href='https://wa.me/'+phone+'?text='+encodeURIComponent('Hola, mi solicitud PANILO es '+x.orderId+'. Quiero consultar su estado.');a.textContent='Consultar por WhatsApp';actions.append(a);}
+ const phone=String(state.catalog?.shop?.whatsapp||'').replace(/\D/g,'');const msg='Hola PANILO. Mi solicitud PENDIENTE tiene el folio '+x.orderId+'. Te comparto mi comprobante para revisión. No solicito que se registre como pagado hasta que lo verifiques.';
+ if(phone){const a=document.createElement('a');a.target='_blank';a.rel='noopener noreferrer';a.href='https://wa.me/'+phone+'?text='+encodeURIComponent(msg);a.textContent='1. Abrir chat PANILO en WhatsApp';actions.append(a);}
+ if(x.proofFile){
+   const b=document.createElement('button');b.type='button';b.textContent='2. Compartir foto del comprobante';b.addEventListener('click',async()=>{
+     const file=x.proofFile;
+     if(navigator.share&&navigator.canShare?.({files:[file]})){
+       try{await navigator.share({files:[file],text:msg,title:'Comprobante pedido '+x.orderId});return;}
+       catch(e){if(e?.name==='AbortError')return;}
+     }
+     const warning=document.createElement('p');warning.textContent='En WhatsApp abre el chat PANILO (+52 899 257 8816), pulsa Adjuntar y selecciona esta imagen. Escribe el folio '+x.orderId+'.';actions.append(warning);b.disabled=true;
+   });actions.append(b);
+   const tip=document.createElement('p');tip.textContent='En el menú del celular, elige WhatsApp y el chat de PANILO (+52 899 257 8816), y pulsa Enviar. Compartir la imagen NO la envía automáticamente.';actions.append(tip);
+ }
  panel.append(actions);el.append(panel);}
  document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
